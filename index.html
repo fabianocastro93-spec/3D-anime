@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Visualizador 3D em Realidade Aumentada</title>
+  <meta name="description" content="Aplicativo web em realidade aumentada para visualizar um objeto 3D animado no seu espaço." />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Objeto 3D AR" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.1.0/model-viewer.min.js"></script>
+
+  <style>
+    :root {
+      --bg-gradient-top: #0f172a;
+      --bg-gradient-bottom: #1e293b;
+      --surface-glass: rgba(15, 23, 42, 0.78);
+      --border-glass: rgba(148, 163, 184, 0.25);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --accent: #0ea5e9;
+      --accent-hover: #0284c7;
+      --warning-bg: rgba(120, 53, 15, 0.88);
+      --warning-border: rgba(251, 191, 36, 0.45);
+      --error-bg: rgba(127, 29, 29, 0.9);
+      --error-border: rgba(248, 113, 113, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, var(--bg-gradient-top) 0%, var(--bg-gradient-bottom) 100%);
+      color: var(--text-primary);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .app-shell {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    model-viewer {
+      width: 100%;
+      height: 100%;
+      background-color: transparent;
+      --poster-color: transparent;
+    }
+
+    .top-bar {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      left: 16px;
+      right: 16px;
+      z-index: 10;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .top-card {
+      pointer-events: auto;
+      max-width: 540px;
+      width: 100%;
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glass);
+      border-radius: 16px;
+      padding: 12px 16px;
+      text-align: center;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.28);
+    }
+
+    .top-card h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      margin-bottom: 4px;
+    }
+
+    .top-card p {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    .loading-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      transition: opacity 0.25s ease, visibility 0.25s ease;
+    }
+
+    .loading-overlay.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 4px solid rgba(148, 163, 184, 0.28);
+      border-top-color: var(--accent);
+      animation: spin 0.9s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .loading-text {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .loading-track {
+      width: 220px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.25);
+      overflow: hidden;
+    }
+
+    .loading-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.15s ease;
+    }
+
+    /* Esconde a barra de progresso padrão do model-viewer pois usamos o indicador acima */
+    .default-progress-hidden {
+      display: none;
+    }
+
+    /* Botão principal de AR no slot oficial do model-viewer */
+    #ar-button {
+      position: absolute;
+      left: 50%;
+      bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px));
+      transform: translateX(-50%);
+      z-index: 15;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 52px;
+      padding: 12px 24px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(14, 165, 233, 0.42);
+      transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+
+    #ar-button:hover,
+    #ar-button:focus-visible {
+      background: var(--accent-hover);
+      outline: 3px solid rgba(255, 255, 255, 0.75);
+      outline-offset: 2px;
+    }
+
+    #ar-button:active {
+      transform: translateX(-50%) scale(0.97);
+    }
+
+    .ar-icon {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .bottom-notice {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: max(20px, calc(env(safe-area-inset-bottom) + 14px));
+      z-index: 14;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .bottom-notice[hidden] {
+      display: none;
+    }
+
+    .notice-card {
+      pointer-events: auto;
+      max-width: 540px;
+      width: 100%;
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      color: var(--text-primary);
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .notice-card.is-error {
+      background: var(--error-bg);
+      border-color: var(--error-border);
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="top-bar">
+      <div class="top-card">
+        <h1>Objeto 3D Animado</h1>
+        <p id="interaction-hint">Arraste com um dedo para girar e use dois dedos para aproximar ou afastar.</p>
+      </div>
+    </header>
+
+    <!--
+      Para trocar o modelo 3D, substitua os arquivos na pasta modelos/
+      ou atualize os atributos src (Android/Web) e ios-src (iPhone/iPad) abaixo.
+    -->
+    <model-viewer
+      id="viewer"
+      src="./modelos/robo.glb"
+      ios-src="./modelos/robo.usdz"
+      alt="Robô 3D animado articulado que movimenta braços e pernas continuamente"
+      ar
+      ar-modes="webxr scene-viewer quick-look"
+      ar-scale="auto"
+      ar-placement="floor"
+      camera-controls
+      touch-action="pan-y"
+      autoplay
+      shadow-intensity="1"
+      exposure="1"
+      tone-mapping="neutral"
+      loading="eager"
+    >
+      <div slot="progress-bar" class="default-progress-hidden" aria-hidden="true"></div>
+
+      <button
+        slot="ar-button"
+        id="ar-button"
+        type="button"
+        aria-label="Ver o objeto 3D no seu espaço usando realidade aumentada"
+      >
+        <svg class="ar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+          <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+          <path d="M4 16v2a2 2 0 0 0 2 2h2" />
+          <path d="M16 20h2a2 2 0 0 0 2-2v-2" />
+          <path d="M12 7l5 2.8v4.4L12 17l-5-2.8V9.8L12 7z" />
+          <path d="M12 17v-4.5M12 12.5L17 9.8M12 12.5L7 9.8" />
+        </svg>
+        <span>Ver no seu espaço</span>
+      </button>
+    </model-viewer>
+
+    <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <div id="loading-text" class="loading-text">Carregando modelo 3D... 0%</div>
+      <div class="loading-track" aria-hidden="true">
+        <div id="loading-fill" class="loading-fill"></div>
+      </div>
+    </div>
+
+    <div id="ar-notice" class="bottom-notice" hidden>
+      <div id="ar-notice-card" class="notice-card" role="status" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <script>
+    const viewer = document.getElementById("viewer");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const loadingText = document.getElementById("loading-text");
+    const loadingFill = document.getElementById("loading-fill");
+    const arNotice = document.getElementById("ar-notice");
+    const arNoticeCard = document.getElementById("ar-notice-card");
+    const interactionHint = document.getElementById("interaction-hint");
+
+    function showNotice(message, isError = false) {
+      arNoticeCard.textContent = message;
+      arNoticeCard.classList.toggle("is-error", isError);
+      arNotice.hidden = false;
+    }
+
+    function hideNotice() {
+      arNotice.hidden = true;
+    }
+
+    function isSecureForCamera() {
+      const host = window.location.hostname;
+      return (
+        window.isSecureContext ||
+        window.location.protocol === "https:" ||
+        host === "localhost" ||
+        host === "127.0.0.1"
+      );
+    }
+
+    function checkArSupport() {
+      if (!viewer) return;
+
+      if (!isSecureForCamera()) {
+        showNotice(
+          "A realidade aumentada precisa de conexão segura (HTTPS) para abrir a câmera. Você ainda pode girar e aproximar o objeto 3D na tela com o toque."
+        );
+        return;
+      }
+
+      if (viewer.canActivateAR === false) {
+        showNotice(
+          "Realidade aumentada indisponível neste aparelho ou navegador. Você pode girar, arrastar e aproximar o objeto 3D diretamente na tela por toque."
+        );
+      } else {
+        hideNotice();
+      }
+    }
+
+    viewer.addEventListener("progress", (event) => {
+      const progress = Math.round((event.detail.totalProgress || 0) * 100);
+      loadingText.textContent = `Carregando modelo 3D... ${progress}%`;
+      loadingFill.style.width = `${progress}%`;
+    });
+
+    viewer.addEventListener("load", () => {
+      loadingOverlay.classList.add("is-hidden");
+      checkArSupport();
+    });
+
+    viewer.addEventListener("error", () => {
+      loadingOverlay.classList.add("is-hidden");
+      showNotice(
+        "Não foi possível carregar o modelo 3D. Verifique se os arquivos da pasta modelos existem e tente atualizar a página.",
+        true
+      );
+    });
+
+    viewer.addEventListener("ar-status", (event) => {
+      const status = event.detail.status;
+      if (status === "failed") {
+        showNotice(
+          "Não foi possível iniciar a realidade aumentada neste navegador. Verifique as permissões da câmera ou tente no Chrome (Android) ou Safari (iPhone)."
+        );
+      } else if (status === "session-started") {
+        interactionHint.textContent =
+          "Aponte a câmera para o chão ou mesa. Arraste para mover, gire com dois dedos ou pince para redimensionar.";
+      } else if (status === "not-presenting") {
+        interactionHint.textContent =
+          "Arraste com um dedo para girar e use dois dedos para aproximar ou afastar.";
+        checkArSupport();
+      }
+    });
+
+    if (window.customElements && customElements.whenDefined) {
+      customElements.whenDefined("model-viewer").then(() => {
+        // Aguarda um ciclo para o componente avaliar a disponibilidade de AR
+        setTimeout(checkArSupport, 400);
+      });
+    }
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch((err) => {
+          console.warn("Falha ao registrar o Service Worker:", err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
